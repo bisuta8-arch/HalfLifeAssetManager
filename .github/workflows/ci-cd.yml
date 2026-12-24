@@ -35,14 +35,14 @@ jobs:
       - name: Install MSYS2 pkgconf
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW32
+          msystem: MSYS
           update: true
-          install: mingw-w64-i686-pkgconf
+          install: pkgconf
 
       - name: Add MSYS2 tools to PATH
         shell: pwsh
         run: |
-          $msysBin = 'C:\msys64\mingw32\bin'
+          $msysBin = 'C:\msys64\usr\bin'
           $pkgconf = Join-Path $msysBin 'pkgconf.exe'
           $pkgconfig = Join-Path $msysBin 'pkg-config.exe'
           if ((Test-Path $pkgconf) -and -not (Test-Path $pkgconfig)) {
