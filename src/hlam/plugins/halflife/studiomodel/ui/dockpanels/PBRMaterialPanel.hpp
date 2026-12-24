@@ -6,6 +6,7 @@
 
 #include "ui/DockableWidget.hpp"
 
+class QCheckBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
@@ -32,6 +33,7 @@ private:
     StudioModelAssetProvider* const _provider;
     StudioModelAsset* _asset{};
     QMap<QString, QLineEdit*> _maps;
+    QMap<QString, QCheckBox*> _flags;
     QDoubleSpinBox* _roughness{};
     QDoubleSpinBox* _metallic{};
     QLabel* _status{};
