@@ -1,6 +1,9 @@
 #include <algorithm>
 
 #include <QOpenGLFunctions_1_1>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #include <glm/geometric.hpp>
 
@@ -178,6 +181,24 @@ studiomdl::ModelRenderInfo StudioModelEntity::GetRenderInfo() const
 
 	renderInfo.Model = GetEditableModel();
 	renderInfo.PBRPreview = GetContext()->Asset->CurrentRenderMode == RenderMode::PBR_PREVIEW;
+
+	if (renderInfo.PBRPreview)
+	{
+		QFile materialFile{GetContext()->Asset->GetFileName() + QStringLiteral(".pbr.json")};
+		if (materialFile.open(QIODevice::ReadOnly))
+		{
+			QJsonParseError error{};
+			const auto document = QJsonDocument::fromJson(materialFile.readAll(), &error);
+			if (error.error == QJsonParseError::NoError && document.isObject())
+			{
+				const auto material = document.object();
+				renderInfo.PBRRoughness = static_cast<float>(material.value(QStringLiteral("roughness")).toDouble(0.55));
+				renderInfo.PBRMetallic = static_cast<float>(material.value(QStringLiteral("metallic")).toDouble(0.0));
+				renderInfo.PBRDoubleSided = material.value(QStringLiteral("doubleSided")).toBool(false);
+				renderInfo.PBRAlphaTest = material.value(QStringLiteral("alphaTest")).toBool(false);
+			}
+		}
+	}
 
 	renderInfo.Transparency = GetTransparency();
 	renderInfo.Sequence = GetSequence();
