@@ -9,6 +9,7 @@ on:
 env:
   BUILD_TYPE: Release
   VCPKG_ROOT: ${{github.workspace}}/vcpkg
+  VCPKG_KEEP_ENV_VARS: PATH
 
 jobs:
   windows:
