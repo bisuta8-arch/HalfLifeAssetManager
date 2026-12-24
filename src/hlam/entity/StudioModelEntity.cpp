@@ -3,6 +3,7 @@
 #include <QOpenGLFunctions_1_1>
 #include <QFile>
 #include <QFileInfo>
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -207,11 +208,11 @@ studiomdl::ModelRenderInfo StudioModelEntity::GetRenderInfo() const
 				renderInfo.PBRMetallicMap = resolveMap(QStringLiteral("metallicMap"));
 				renderInfo.PBRAmbientOcclusionMap = resolveMap(QStringLiteral("ambientOcclusion"));
 				renderInfo.PBREmissionMap = resolveMap(QStringLiteral("emission"));
-				renderInfo.PBRUseAlbedoMap = material.value(QStringLiteral("useAlbedoMap")).toBool(!renderInfo.PBRAlbedoMap.isEmpty());
-				renderInfo.PBRUseRoughnessMap = material.value(QStringLiteral("useRoughnessMap")).toBool(!renderInfo.PBRRoughnessMap.isEmpty());
-				renderInfo.PBRUseMetallicMap = material.value(QStringLiteral("useMetallicMap")).toBool(!renderInfo.PBRMetallicMap.isEmpty());
-				renderInfo.PBRUseAmbientOcclusion = material.value(QStringLiteral("useAmbientOcclusion")).toBool(!renderInfo.PBRAmbientOcclusionMap.isEmpty());
-				renderInfo.PBRUseEmission = material.value(QStringLiteral("useEmission")).toBool(!renderInfo.PBREmissionMap.isEmpty());
+				renderInfo.PBRUseAlbedoMap = !renderInfo.PBRAlbedoMap.isEmpty() && material.value(QStringLiteral("useAlbedoMap")).toBool(true);
+				renderInfo.PBRUseRoughnessMap = !renderInfo.PBRRoughnessMap.isEmpty() && material.value(QStringLiteral("useRoughnessMap")).toBool(true);
+				renderInfo.PBRUseMetallicMap = !renderInfo.PBRMetallicMap.isEmpty() && material.value(QStringLiteral("useMetallicMap")).toBool(true);
+				renderInfo.PBRUseAmbientOcclusion = !renderInfo.PBRAmbientOcclusionMap.isEmpty() && material.value(QStringLiteral("useAmbientOcclusion")).toBool(true);
+				renderInfo.PBRUseEmission = !renderInfo.PBREmissionMap.isEmpty() && material.value(QStringLiteral("useEmission")).toBool(true);
 				renderInfo.PBRRoughness = static_cast<float>(material.value(QStringLiteral("roughness")).toDouble(0.55));
 				renderInfo.PBRMetallic = static_cast<float>(material.value(QStringLiteral("metallic")).toDouble(0.0));
 				renderInfo.PBRDoubleSided = material.value(QStringLiteral("doubleSided")).toBool(false);
