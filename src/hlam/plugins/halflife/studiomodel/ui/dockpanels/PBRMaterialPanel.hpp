@@ -28,7 +28,7 @@ public:
 private:
     void OnAssetChanged(StudioModelAsset* asset);
     void LoadMaterial();
-    void SaveMaterial();
+    void SaveMaterialToPath(const QString& suffix);
 
     StudioModelAssetProvider* const _provider;
     StudioModelAsset* _asset{};
