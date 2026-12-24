@@ -108,13 +108,16 @@ PBRMaterialPanel::PBRMaterialPanel(StudioModelAssetProvider* provider)
     form->addRow(tr("Metallic"), _metallic);
 
     root->addLayout(form);
-    auto save = new QPushButton(tr("Save MDL JSON Material"), this);
+    auto save = new QPushButton(tr("Save .mdl.json"), this);
+    auto savePbr = new QPushButton(tr("Save .mdl.pbr.json"), this);
     root->addWidget(save);
+    root->addWidget(savePbr);
     _status = new QLabel(this);
     root->addWidget(_status);
     root->addStretch();
 
-    connect(save, &QPushButton::clicked, this, &PBRMaterialPanel::SaveMaterial);
+    connect(save, &QPushButton::clicked, this, [this] { SaveMaterialToPath(QStringLiteral(".json")); });
+    connect(savePbr, &QPushButton::clicked, this, [this] { SaveMaterialToPath(QStringLiteral(".pbr.json")); });
     connect(_provider, &StudioModelAssetProvider::AssetChanged, this, &PBRMaterialPanel::OnAssetChanged);
     OnAssetChanged(_provider->GetDummyAsset());
 }
@@ -171,26 +174,29 @@ void PBRMaterialPanel::LoadMaterial()
     }
 
     const auto root = document.object();
-    const auto material = legacy ? root : ReadFirstMaterial(root);
-    const auto textures = legacy ? root : material.value(QStringLiteral("textures")).toObject();
-    const auto values = legacy ? root : material.value(QStringLiteral("values")).toObject();
-    const auto flags = legacy ? root : material.value(QStringLiteral("flags")).toObject();
+    // The .mdl.pbr.json filename can contain either the historical flat
+    // layout or the current versioned xash3d_mdl v1 document.
+    const bool legacyFlat = legacy && root.value(QStringLiteral("format")).toString().isEmpty();
+    const auto material = legacyFlat ? root : ReadFirstMaterial(root);
+    const auto textures = legacyFlat ? root : material.value(QStringLiteral("textures")).toObject();
+    const auto values = legacyFlat ? root : material.value(QStringLiteral("values")).toObject();
+    const auto flags = legacyFlat ? root : material.value(QStringLiteral("flags")).toObject();
 
     const QMap<QString, QString> textureKeys{
         {QStringLiteral("albedo"), QStringLiteral("albedo")},
         {QStringLiteral("normal"), QStringLiteral("normal")},
-        {QStringLiteral("roughness"), legacy ? QStringLiteral("roughnessMap") : QStringLiteral("roughness")},
-        {QStringLiteral("metallic"), legacy ? QStringLiteral("metallicMap") : QStringLiteral("metallic")},
-        {QStringLiteral("ao"), legacy ? QStringLiteral("ambientOcclusion") : QStringLiteral("ao")},
-        {QStringLiteral("emissive"), legacy ? QStringLiteral("emission") : QStringLiteral("emissive")}
+        {QStringLiteral("roughness"), legacyFlat ? QStringLiteral("roughnessMap") : QStringLiteral("roughness")},
+        {QStringLiteral("metallic"), legacyFlat ? QStringLiteral("metallicMap") : QStringLiteral("metallic")},
+        {QStringLiteral("ao"), legacyFlat ? QStringLiteral("ambientOcclusion") : QStringLiteral("ao")},
+        {QStringLiteral("emissive"), legacyFlat ? QStringLiteral("emission") : QStringLiteral("emissive")}
     };
     for (auto it = _maps.begin(); it != _maps.end(); ++it)
         it.value()->setText(textures.value(textureKeys.value(it.key())).toString());
 
     _roughness->setValue(values.value(QStringLiteral("roughness"),
-        legacy ? root.value(QStringLiteral("roughness")) : QJsonValue(0.5)).toDouble(0.5));
+        legacyFlat ? root.value(QStringLiteral("roughness")) : QJsonValue(0.5)).toDouble(0.5));
     _metallic->setValue(values.value(QStringLiteral("metallic"),
-        legacy ? root.value(QStringLiteral("metallic")) : QJsonValue(0.0)).toDouble(0.0));
+        legacyFlat ? root.value(QStringLiteral("metallic")) : QJsonValue(0.0)).toDouble(0.0));
 
     const QMap<QString, QString> oldFlagKeys{
         {QStringLiteral("useAOMap"), QStringLiteral("useAmbientOcclusion")},
@@ -210,15 +216,15 @@ void PBRMaterialPanel::LoadMaterial()
         const auto mapPath = _maps.value(flagToTexture.value(it.key()));
         const bool defaultEnabled = mapPath && !mapPath->text().isEmpty();
         it.value()->setChecked(flags.value(it.key(),
-            legacy ? root.value(oldKey) : QJsonValue(defaultEnabled)).toBool(defaultEnabled));
+            legacyFlat ? root.value(oldKey) : QJsonValue(defaultEnabled)).toBool(defaultEnabled));
     }
 
-    _status->setText(legacy
-        ? tr("Loaded legacy .mdl.pbr.json. Saving will migrate it to .mdl.json.")
-        : tr("Loaded MDL JSON material: %1").arg(path));
+    _status->setText(legacyFlat
+        ? tr("Loaded historical flat .mdl.pbr.json material.")
+        : tr("Loaded versioned material sidecar: %1").arg(path));
 }
 
-void PBRMaterialPanel::SaveMaterial()
+void PBRMaterialPanel::SaveMaterialToPath(const QString& suffix)
 {
     if (!_asset || _asset->GetFileName().isEmpty())
         return;
@@ -251,7 +257,7 @@ void PBRMaterialPanel::SaveMaterial()
     object.insert(QStringLiteral("model"), QFileInfo(_asset->GetFileName()).fileName());
     object.insert(QStringLiteral("materials"), materials);
 
-    const QString path = MdlJsonPath(_asset->GetFileName());
+    const QString path = _asset->GetFileName() + suffix;
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
     {
@@ -259,6 +265,6 @@ void PBRMaterialPanel::SaveMaterial()
         return;
     }
     file.write(QJsonDocument(object).toJson(QJsonDocument::Indented));
-    _status->setText(tr("Saved MDL JSON material: %1").arg(path));
+    _status->setText(tr("Saved material sidecar: %1").arg(path));
 }
 }
