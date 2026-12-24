@@ -151,6 +151,7 @@ void StudioModelAssetProvider::Shutdown()
 		const auto openglFunctions = _application->GetOpenGLFunctions();
 
 		graphicsContext->Begin();
+		_studioModelRenderer->DestroyPBRTextures();
 		openglFunctions->glDeleteTextures(1, &_defaultGroundTexture);
 		_defaultGroundTexture = 0;
 		graphicsContext->End();
