@@ -1,0 +1,11 @@
+target_sources(HLAM
+	PRIVATE
+		BackgroundPanel.cpp
+		BackgroundPanel.hpp
+		BackgroundPanel.ui
+		GroundPanel.cpp
+		GroundPanel.hpp
+		GroundPanel.ui
+		ModelPanel.cpp
+		ModelPanel.hpp
+		ModelPanel.ui)
