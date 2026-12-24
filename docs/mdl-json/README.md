@@ -5,7 +5,7 @@ HalfLifeAssetManager writes an optional `.mdl.json` file beside each GoldSrc Stu
 ## Naming and migration
 
 For `models/player/foo.mdl`, the canonical sidecar is `models/player/foo.mdl.json`.
-The editor first reads this format. If it is absent, it imports the historical flat `foo.mdl.pbr.json` format. Saving writes the canonical `.mdl.json` format; the old file is left untouched as a backup.
+The editor first reads `.mdl.json`, then `.mdl.pbr.json` when the canonical file is absent. The `.mdl.pbr.json` reader accepts both the current versioned v1 document and the historical flat layout. The editor can explicitly save either filename; both versioned files use the same Full PBR material contract.
 
 ## Version 1
 
