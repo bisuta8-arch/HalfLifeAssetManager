@@ -31,6 +31,17 @@ jobs:
 
       - uses: lukka/get-cmake@latest
 
+      - name: Install MSYS2 pkgconf
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: true
+          install: mingw-w64-i686-pkgconf
+
+      - name: Add MSYS2 tools to PATH
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\\msys64\\mingw32\\bin'
+
       - name: Bootstrap vcpkg
         shell: pwsh
         run: .\\vcpkg\\bootstrap-vcpkg.bat -disableMetrics
