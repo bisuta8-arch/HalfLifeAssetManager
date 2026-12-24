@@ -45,7 +45,7 @@ struct ModelRenderInfo
 	QString PBRRoughnessMap;
 	QString PBRMetallicMap;
 	QString PBRAmbientOcclusionMap;
-	QString PBR emissionMap;
+	QString PBREmissionMap;
 
 	float Transparency;
 
