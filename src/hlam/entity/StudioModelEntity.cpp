@@ -2,6 +2,7 @@
 
 #include <QOpenGLFunctions_1_1>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -192,6 +193,25 @@ studiomdl::ModelRenderInfo StudioModelEntity::GetRenderInfo() const
 			if (error.error == QJsonParseError::NoError && document.isObject())
 			{
 				const auto material = document.object();
+				const auto resolveMap = [&materialFile, &material](const QString& key)
+				{
+					const auto value = material.value(key).toString();
+					if (value.isEmpty())
+						return QString{};
+					const QFileInfo mapInfo{value};
+					return mapInfo.isAbsolute() ? mapInfo.absoluteFilePath()
+						: QFileInfo{materialFile.fileName()}.dir().absoluteFilePath(value);
+				};
+				renderInfo.PBRAlbedoMap = resolveMap(QStringLiteral("albedo"));
+				renderInfo.PBRRoughnessMap = resolveMap(QStringLiteral("roughnessMap"));
+				renderInfo.PBRMetallicMap = resolveMap(QStringLiteral("metallicMap"));
+				renderInfo.PBRAmbientOcclusionMap = resolveMap(QStringLiteral("ambientOcclusion"));
+				renderInfo.PBREmissionMap = resolveMap(QStringLiteral("emission"));
+				renderInfo.PBRUseAlbedoMap = material.value(QStringLiteral("useAlbedoMap")).toBool(!renderInfo.PBRAlbedoMap.isEmpty());
+				renderInfo.PBRUseRoughnessMap = material.value(QStringLiteral("useRoughnessMap")).toBool(!renderInfo.PBRRoughnessMap.isEmpty());
+				renderInfo.PBRUseMetallicMap = material.value(QStringLiteral("useMetallicMap")).toBool(!renderInfo.PBRMetallicMap.isEmpty());
+				renderInfo.PBRUseAmbientOcclusion = material.value(QStringLiteral("useAmbientOcclusion")).toBool(!renderInfo.PBRAmbientOcclusionMap.isEmpty());
+				renderInfo.PBRUseEmission = material.value(QStringLiteral("useEmission")).toBool(!renderInfo.PBREmissionMap.isEmpty());
 				renderInfo.PBRRoughness = static_cast<float>(material.value(QStringLiteral("roughness")).toDouble(0.55));
 				renderInfo.PBRMetallic = static_cast<float>(material.value(QStringLiteral("metallic")).toDouble(0.0));
 				renderInfo.PBRDoubleSided = material.value(QStringLiteral("doubleSided")).toBool(false);
