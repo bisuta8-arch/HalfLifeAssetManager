@@ -61,6 +61,12 @@ unsigned int StudioModelRenderer::DrawModel(
 	++_modelsDrawnCount; // render data cache cookie
 
 	_usePBRShader = _renderInfo->PBRPreview && InitializePBRShader();
+	const bool restoreCullFace = _renderInfo->PBRPreview && _renderInfo->PBRDoubleSided
+		&& _openglFunctions->glIsEnabled(GL_CULL_FACE);
+	if (_renderInfo->PBRPreview && _renderInfo->PBRDoubleSided)
+	{
+		_openglFunctions->glDisable(GL_CULL_FACE);
+	}
 
 	_openglFunctions->glPushMatrix();
 
@@ -153,6 +159,11 @@ unsigned int StudioModelRenderer::DrawModel(
 	}
 
 	_openglFunctions->glPopMatrix();
+
+	if (restoreCullFace)
+	{
+		_openglFunctions->glEnable(GL_CULL_FACE);
+	}
 
 	_drawnPolygonsCount += uiDrawnPolys;
 
@@ -358,6 +369,7 @@ void main()
 uniform sampler2D uAlbedoMap;
 uniform float uRoughness;
 uniform float uMetallic;
+uniform int uAlphaTest;
 uniform vec3 uLightDirection;
 uniform vec3 uLightColor;
 varying vec3 vNormal;
@@ -397,6 +409,7 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0)
 void main()
 {
 	vec4 albedoSample = texture2D(uAlbedoMap, vTexCoord) * vColor;
+	if (uAlphaTest != 0 && albedoSample.a < 0.5) discard;
 	vec3 albedo = pow(max(albedoSample.rgb, vec3(0.0)), vec3(2.2));
 	vec3 N = normalize(vNormal);
 	vec3 V = normalize(-vViewPosition);
@@ -749,8 +762,9 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 	{
 		_pbrShader->bind();
 		_pbrShader->setUniformValue("uAlbedoMap", 0);
-		_pbrShader->setUniformValue("uRoughness", 0.55f);
-		_pbrShader->setUniformValue("uMetallic", 0.0f);
+		_pbrShader->setUniformValue("uRoughness", _renderInfo->PBRRoughness);
+		_pbrShader->setUniformValue("uMetallic", _renderInfo->PBRMetallic);
+		_pbrShader->setUniformValue("uAlphaTest", _renderInfo->PBRAlphaTest ? 1 : 0);
 		_pbrShader->setUniformValue("uLightDirection", QVector3D(-0.35f, -0.65f, -0.68f));
 		_pbrShader->setUniformValue("uLightColor", QVector3D(3.0f, 2.9f, 2.7f));
 	}
