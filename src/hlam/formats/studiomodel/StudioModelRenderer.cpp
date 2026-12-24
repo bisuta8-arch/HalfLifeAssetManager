@@ -982,6 +982,13 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 	if (_usePBRShader && !bWireframe)
 	{
 		_pbrShader->release();
+		auto gl = QOpenGLContext::currentContext()->functions();
+		for (unsigned int i = 1; i < 6; ++i)
+		{
+			gl->glActiveTexture(GL_TEXTURE0 + i);
+			_openglFunctions->glBindTexture(GL_TEXTURE_2D, 0);
+		}
+		gl->glActiveTexture(GL_TEXTURE0);
 	}
 
 	return uiDrawnPolys;
