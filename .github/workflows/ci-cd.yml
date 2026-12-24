@@ -33,6 +33,7 @@ jobs:
       - uses: lukka/get-cmake@latest
 
       - name: Install MSYS2 pkgconf
+        id: msys2
         uses: msys2/setup-msys2@v2
         with:
           msystem: MSYS
@@ -42,7 +43,8 @@ jobs:
       - name: Add MSYS2 tools to PATH
         shell: pwsh
         run: |
-          $msysBin = 'C:\msys64\usr\bin'
+          $msysRoot = '${{ steps.msys2.outputs.msys2-location }}'
+          $msysBin = Join-Path $msysRoot 'usr\bin'
           $pkgconf = Join-Path $msysBin 'pkgconf.exe'
           $pkgconfig = Join-Path $msysBin 'pkg-config.exe'
           if ((Test-Path $pkgconf) -and -not (Test-Path $pkgconfig)) {
