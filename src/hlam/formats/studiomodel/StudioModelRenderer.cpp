@@ -466,7 +466,7 @@ void main()
 {
 	vec4 albedoSample = texture2D(uAlbedoMap, vTexCoord);
 	if (uUseAlbedoMap != 0)
-		albedoSample *= texture2D(uPBRAlbedoMap, vTexCoord);
+		albedoSample = texture2D(uPBRAlbedoMap, vTexCoord);
 	albedoSample *= vColor;
 	if (uAlphaTest != 0 && albedoSample.a < 0.5) discard;
 	vec3 albedo = pow(max(albedoSample.rgb, vec3(0.0)), vec3(2.2));
