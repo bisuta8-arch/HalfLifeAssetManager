@@ -1,6 +1,8 @@
+#include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QGroupBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QJsonDocument>
@@ -50,6 +52,25 @@ PBRMaterialPanel::PBRMaterialPanel(StudioModelAssetProvider* provider)
     addMap(QStringLiteral("ambientOcclusion"), tr("Ambient Occlusion"));
     addMap(QStringLiteral("emission"), tr("Emission"));
 
+
+    auto flagsBox = new QGroupBox(tr("Material Flags"), this);
+    auto flagsLayout = new QVBoxLayout(flagsBox);
+    const auto addFlag = [this, flagsLayout, flagsBox](const QString& key, const QString& label)
+    {
+        auto flag = new QCheckBox(label, flagsBox);
+        _flags.insert(key, flag);
+        flagsLayout->addWidget(flag);
+    };
+    addFlag(QStringLiteral("useAlbedoMap"), tr("Use Albedo Map"));
+    addFlag(QStringLiteral("useNormalMap"), tr("Use Normal Map"));
+    addFlag(QStringLiteral("useRoughnessMap"), tr("Use Roughness Map"));
+    addFlag(QStringLiteral("useMetallicMap"), tr("Use Metallic Map"));
+    addFlag(QStringLiteral("useAmbientOcclusion"), tr("Use Ambient Occlusion"));
+    addFlag(QStringLiteral("useEmission"), tr("Use Emission"));
+    addFlag(QStringLiteral("doubleSided"), tr("Double-Sided"));
+    addFlag(QStringLiteral("alphaTest"), tr("Alpha Test"));
+    root->addWidget(flagsBox);
+
     _roughness = new QDoubleSpinBox(this);
     _roughness->setRange(0.0, 1.0);
     _roughness->setSingleStep(0.05);
@@ -92,6 +113,8 @@ void PBRMaterialPanel::LoadMaterial()
         it.value()->clear();
     _roughness->setValue(0.5);
     _metallic->setValue(0.0);
+    for (auto it = _flags.begin(); it != _flags.end(); ++it)
+        it.value()->setChecked(false);
 
     const QString path = _asset->GetFileName() + QStringLiteral(".pbr.json");
     QFile file(path);
@@ -119,6 +142,20 @@ void PBRMaterialPanel::LoadMaterial()
         it.value()->setText(object.value(it.key()).toString());
     _roughness->setValue(object.value(QStringLiteral("roughness")).toDouble(0.5));
     _metallic->setValue(object.value(QStringLiteral("metallic")).toDouble(0.0));
+    const QMap<QString, QString> flagToMap{
+        {QStringLiteral("useAlbedoMap"), QStringLiteral("albedo")},
+        {QStringLiteral("useNormalMap"), QStringLiteral("normal")},
+        {QStringLiteral("useRoughnessMap"), QStringLiteral("roughnessMap")},
+        {QStringLiteral("useMetallicMap"), QStringLiteral("metallicMap")},
+        {QStringLiteral("useAmbientOcclusion"), QStringLiteral("ambientOcclusion")},
+        {QStringLiteral("useEmission"), QStringLiteral("emission")}
+    };
+    for (auto it = _flags.begin(); it != _flags.end(); ++it)
+    {
+        const auto mapKey = flagToMap.value(it.key());
+        const bool defaultEnabled = !mapKey.isEmpty() && !object.value(mapKey).toString().isEmpty();
+        it.value()->setChecked(object.value(it.key()).toBool(defaultEnabled));
+    }
     _status->setText(tr("Loaded PBR material: %1").arg(path));
 }
 
@@ -134,6 +171,8 @@ void PBRMaterialPanel::SaveMaterial()
         object.insert(it.key(), it.value()->text());
     object.insert(QStringLiteral("roughness"), _roughness->value());
     object.insert(QStringLiteral("metallic"), _metallic->value());
+    for (auto it = _flags.begin(); it != _flags.end(); ++it)
+        object.insert(it.key(), it.value()->isChecked());
 
     const QString path = _asset->GetFileName() + QStringLiteral(".pbr.json");
     QFile file(path);
