@@ -332,6 +332,7 @@ void SetupRenderMode(QOpenGLFunctions_1_1* openglFunctions, RenderMode renderMod
 	}
 
 	case RenderMode::TEXTURE_SHADED:
+	case RenderMode::PBR_PREVIEW:
 	{
 		openglFunctions->glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 		openglFunctions->glEnable(GL_TEXTURE_2D);

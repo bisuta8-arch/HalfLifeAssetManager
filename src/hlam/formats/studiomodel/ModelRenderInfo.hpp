@@ -29,6 +29,8 @@ struct ModelRenderInfo
 
 	EditableStudioModel* Model;
 
+	bool PBRPreview = false;
+
 	float Transparency;
 
 	int Sequence;

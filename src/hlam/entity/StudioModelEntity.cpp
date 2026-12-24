@@ -177,6 +177,7 @@ studiomdl::ModelRenderInfo StudioModelEntity::GetRenderInfo() const
 	renderInfo.Scale = GetScale();
 
 	renderInfo.Model = GetEditableModel();
+	renderInfo.PBRPreview = GetContext()->Asset->CurrentRenderMode == RenderMode::PBR_PREVIEW;
 
 	renderInfo.Transparency = GetTransparency();
 	renderInfo.Sequence = GetSequence();

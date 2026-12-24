@@ -1,6 +1,8 @@
 #include <algorithm>
 
 #include <QOpenGLFunctions_1_1>
+#include <QOpenGLShaderProgram>
+#include <QVector3D>
 
 #include <spdlog/spdlog.h>
 
@@ -57,6 +59,8 @@ unsigned int StudioModelRenderer::DrawModel(
 	}
 
 	++_modelsDrawnCount; // render data cache cookie
+
+	_usePBRShader = _renderInfo->PBRPreview && InitializePBRShader();
 
 	_openglFunctions->glPushMatrix();
 
@@ -316,6 +320,120 @@ void StudioModelRenderer::DrawSingleHitbox(ModelRenderInfo& renderInfo, const in
 	_renderInfo = nullptr;
 }
 
+
+bool StudioModelRenderer::InitializePBRShader()
+{
+	if (_pbrShader)
+	{
+		return true;
+	}
+
+	if (_pbrShaderAttempted)
+	{
+		return false;
+	}
+
+	_pbrShaderAttempted = true;
+	auto shader = std::make_unique<QOpenGLShaderProgram>();
+
+	const char* vertexShader = R"GLSL(
+#version 120
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+varying vec2 vTexCoord;
+varying vec4 vColor;
+void main()
+{
+	gl_Position = ftransform();
+	vec4 viewPosition = gl_ModelViewMatrix * gl_Vertex;
+	vViewPosition = viewPosition.xyz;
+	vNormal = normalize(gl_NormalMatrix * gl_Normal);
+	vTexCoord = gl_MultiTexCoord0.st;
+	vColor = gl_Color;
+}
+)GLSL";
+
+	const char* fragmentShader = R"GLSL(
+#version 120
+uniform sampler2D uAlbedoMap;
+uniform float uRoughness;
+uniform float uMetallic;
+uniform vec3 uLightDirection;
+uniform vec3 uLightColor;
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+varying vec2 vTexCoord;
+varying vec4 vColor;
+const float PI = 3.14159265359;
+
+float DistributionGGX(vec3 N, vec3 H, float roughness)
+{
+	float a = roughness * roughness;
+	float a2 = a * a;
+	float NdotH = max(dot(N, H), 0.0);
+	float NdotH2 = NdotH * NdotH;
+	float denominator = NdotH2 * (a2 - 1.0) + 1.0;
+	return a2 / max(PI * denominator * denominator, 0.0001);
+}
+
+float GeometrySchlickGGX(float NdotV, float roughness)
+{
+	float r = roughness + 1.0;
+	float k = (r * r) / 8.0;
+	return NdotV / max(NdotV * (1.0 - k) + k, 0.0001);
+}
+
+float GeometrySmith(vec3 N, vec3 V, vec3 L, float roughness)
+{
+	return GeometrySchlickGGX(max(dot(N, V), 0.0), roughness)
+		* GeometrySchlickGGX(max(dot(N, L), 0.0), roughness);
+}
+
+vec3 FresnelSchlick(float cosTheta, vec3 F0)
+{
+	return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
+}
+
+void main()
+{
+	vec4 albedoSample = texture2D(uAlbedoMap, vTexCoord) * vColor;
+	vec3 albedo = pow(max(albedoSample.rgb, vec3(0.0)), vec3(2.2));
+	vec3 N = normalize(vNormal);
+	vec3 V = normalize(-vViewPosition);
+	vec3 L = normalize(-uLightDirection);
+	vec3 H = normalize(V + L);
+	float roughness = clamp(uRoughness, 0.04, 1.0);
+	float metallic = clamp(uMetallic, 0.0, 1.0);
+	float NdotL = max(dot(N, L), 0.0);
+	float NdotV = max(dot(N, V), 0.0);
+	vec3 F0 = mix(vec3(0.04), albedo, metallic);
+	vec3 F = FresnelSchlick(max(dot(H, V), 0.0), F0);
+	float D = DistributionGGX(N, H, roughness);
+	float G = GeometrySmith(N, V, L, roughness);
+	vec3 specular = (D * G * F) / max(4.0 * NdotV * NdotL, 0.001);
+	vec3 kS = F;
+	vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
+	vec3 diffuse = kD * albedo / PI;
+	vec3 ambient = 0.12 * albedo * (1.0 - metallic);
+	vec3 color = ambient + (diffuse + specular) * uLightColor * NdotL;
+	color = color / (color + vec3(1.0));
+	color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
+	gl_FragColor = vec4(color, albedoSample.a);
+}
+)GLSL";
+
+	if (!shader->addShaderFromSourceCode(QOpenGLShader::Vertex, vertexShader)
+		|| !shader->addShaderFromSourceCode(QOpenGLShader::Fragment, fragmentShader)
+		|| !shader->link())
+	{
+		SPDLOG_LOGGER_CALL(_logger, spdlog::level::err, "PBR preview shader initialization failed: {}", shader->log().toStdString());
+		return false;
+	}
+
+	_pbrShader = std::move(shader);
+	return true;
+}
+
 void StudioModelRenderer::UpdateColors()
 {
 	_wireframeColor = _colorSettings->GetColor(studiomodel::WireframeColor);
@@ -566,6 +684,16 @@ unsigned int StudioModelRenderer::DrawPoints(const bool bWireframe)
 		_xformverts[i] = _bonetransform[_model->Vertices[i].Bone->ArrayIndex] * glm::vec4{_model->Vertices[i].Vertex, 1};
 	}
 
+	if (_usePBRShader)
+	{
+		for (int i = 0; i < _model->Normals.size(); ++i)
+		{
+			auto matrix = _bonetransform[_model->Normals[i].Bone->ArrayIndex];
+			matrix[3] = glm::vec4{0, 0, 0, 1};
+			_xformnorms[i] = glm::normalize(glm::vec3(matrix * glm::vec4{_model->Normals[i].Vertex, 0}));
+		}
+	}
+
 	SortedMesh meshes[MAXSTUDIOMESHES]{};
 
 	//
@@ -615,6 +743,16 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 	if (bWireframe)
 	{
 		_openglFunctions->glColor4fv(glm::value_ptr(glm::vec4{_wireframeColor, _renderInfo->Transparency}));
+	}
+
+	if (_usePBRShader && !bWireframe)
+	{
+		_pbrShader->bind();
+		_pbrShader->setUniformValue("uAlbedoMap", 0);
+		_pbrShader->setUniformValue("uRoughness", 0.55f);
+		_pbrShader->setUniformValue("uMetallic", 0.0f);
+		_pbrShader->setUniformValue("uLightDirection", QVector3D(-0.35f, -0.65f, -0.68f));
+		_pbrShader->setUniformValue("uLightColor", QVector3D(3.0f, 2.9f, 2.7f));
 	}
 
 	unsigned int uiDrawnPolys = 0;
@@ -696,7 +834,11 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 						_openglFunctions->glTexCoord2f(ptricmds[2] * s, ptricmds[3] * t);
 					}
 
-					if (texture.Flags & STUDIO_NF_ADDITIVE)
+					if (_usePBRShader)
+					{
+						_openglFunctions->glColor4f(1.0f, 1.0f, 1.0f, _renderInfo->Transparency);
+					}
+					else if (texture.Flags & STUDIO_NF_ADDITIVE)
 					{
 						_openglFunctions->glColor4f(1.0f, 1.0f, 1.0f, _renderInfo->Transparency);
 					}
@@ -705,6 +847,11 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 						const glm::vec3& lightVec = _lightvalues[ptricmds[1]];
 						_openglFunctions->glColor4f(lightVec[0], lightVec[1], lightVec[2], _renderInfo->Transparency);
 					}
+				}
+
+				if (_usePBRShader && !bWireframe)
+				{
+					_openglFunctions->glNormal3fv(glm::value_ptr(_xformnorms[ptricmds[1]]));
 				}
 
 				_openglFunctions->glVertex3fv(glm::value_ptr(_xformverts[ptricmds[0]]));
@@ -724,6 +871,11 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 				_openglFunctions->glDisable(GL_ALPHA_TEST);
 			}
 		}
+	}
+
+	if (_usePBRShader && !bWireframe)
+	{
+		_pbrShader->release();
 	}
 
 	return uiDrawnPolys;

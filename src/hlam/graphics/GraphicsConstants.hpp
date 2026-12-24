@@ -51,6 +51,7 @@ enum class RenderMode
 	FLAT_SHADED,
 	SMOOTH_SHADED,
 	TEXTURE_SHADED,
+	PBR_PREVIEW,
 
 	COUNT,
 	LAST = COUNT - 1 //Must be last

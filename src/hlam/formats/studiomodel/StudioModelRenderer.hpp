@@ -20,6 +20,7 @@
 #include "graphics/Light.hpp"
 
 class QOpenGLFunctions_1_1;
+class QOpenGLShaderProgram;
 
 class ColorSettings;
 
@@ -113,6 +114,8 @@ public:
 private:
 	void UpdateColors();
 
+	bool InitializePBRShader();
+
 	void SetupPosition(const glm::vec3& origin, const glm::vec3& angles);
 
 	void DrawBones();
@@ -153,6 +156,10 @@ private:
 	static constexpr int MaxVertices = 0xFFFF;
 
 	std::shared_ptr<spdlog::logger> _logger;
+
+	std::unique_ptr<QOpenGLShaderProgram> _pbrShader;
+	bool _pbrShaderAttempted = false;
+	bool _usePBRShader = false;
 
 	QOpenGLFunctions_1_1* const _openglFunctions;
 
