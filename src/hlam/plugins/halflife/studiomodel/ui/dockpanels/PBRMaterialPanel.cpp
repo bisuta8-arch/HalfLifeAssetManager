@@ -2,6 +2,7 @@
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QGroupBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -198,9 +199,15 @@ void PBRMaterialPanel::LoadMaterial()
     for (auto it = _flags.begin(); it != _flags.end(); ++it)
     {
         const auto oldKey = oldFlagKeys.value(it.key(), it.key());
-        const auto mapPath = _maps.value(
-            it.key() == QStringLiteral("useAOMap") ? QStringLiteral("ao") :
-            it.key() == QStringLiteral("useEmissiveMap") ? QStringLiteral("emissive") : it.key());
+        const QMap<QString, QString> flagToTexture{
+            {QStringLiteral("useAlbedoMap"), QStringLiteral("albedo")},
+            {QStringLiteral("useNormalMap"), QStringLiteral("normal")},
+            {QStringLiteral("useRoughnessMap"), QStringLiteral("roughness")},
+            {QStringLiteral("useMetallicMap"), QStringLiteral("metallic")},
+            {QStringLiteral("useAOMap"), QStringLiteral("ao")},
+            {QStringLiteral("useEmissiveMap"), QStringLiteral("emissive")}
+        };
+        const auto mapPath = _maps.value(flagToTexture.value(it.key()));
         const bool defaultEnabled = mapPath && !mapPath->text().isEmpty();
         it.value()->setChecked(flags.value(it.key(),
             legacy ? root.value(oldKey) : QJsonValue(defaultEnabled)).toBool(defaultEnabled));
