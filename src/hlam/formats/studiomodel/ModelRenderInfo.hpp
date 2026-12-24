@@ -30,6 +30,10 @@ struct ModelRenderInfo
 	EditableStudioModel* Model;
 
 	bool PBRPreview = false;
+	float PBRRoughness = 0.55f;
+	float PBRMetallic = 0.0f;
+	bool PBRDoubleSided = false;
+	bool PBRAlphaTest = false;
 
 	float Transparency;
 
