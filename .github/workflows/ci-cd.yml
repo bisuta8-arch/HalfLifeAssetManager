@@ -9,7 +9,6 @@ on:
 env:
   BUILD_TYPE: Release
   VCPKG_ROOT: ${{github.workspace}}/vcpkg
-  VCPKG_KEEP_ENV_VARS: PATH;PKG_CONFIG
 
 jobs:
   windows:
@@ -32,30 +31,6 @@ jobs:
           dir: '${{github.workspace}}/qt/'
 
       - uses: lukka/get-cmake@latest
-
-      - name: Install MSYS2 pkgconf
-        id: msys2
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MSYS
-          update: true
-          install: pkgconf
-
-      - name: Add MSYS2 tools to PATH
-        shell: pwsh
-        run: |
-          $msysRoot = '${{ steps.msys2.outputs.msys2-location }}'
-          $msysBin = Join-Path $msysRoot 'usr\bin'
-          $pkgconf = Join-Path $msysBin 'pkgconf.exe'
-          $pkgconfig = Join-Path $msysBin 'pkg-config.exe'
-          if ((Test-Path $pkgconf) -and -not (Test-Path $pkgconfig)) {
-            Copy-Item $pkgconf $pkgconfig
-          }
-          if (-not (Test-Path $pkgconfig)) {
-            throw 'MSYS2 pkg-config executable was not found.'
-          }
-          Add-Content -Path $env:GITHUB_PATH -Value $msysBin
-          Add-Content -Path $env:GITHUB_ENV -Value "PKG_CONFIG=$pkgconfig"
 
       - name: Bootstrap vcpkg
         shell: pwsh
