@@ -1,6 +1,12 @@
 #include <algorithm>
 
 #include <QOpenGLFunctions_1_1>
+#include <QImage>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <QFileInfo>
+#include <QOpenGLShaderProgram>
+#include <QVector3D>
 
 #include <spdlog/spdlog.h>
 
@@ -41,6 +47,48 @@ void StudioModelRenderer::RunFrame()
 	UpdateColors();
 }
 
+void StudioModelRenderer::DestroyPBRTextures()
+{
+	for (auto texture : _pbrTextures)
+	{
+		if (texture != 0)
+			_openglFunctions->glDeleteTextures(1, &texture);
+	}
+	_pbrTextures.clear();
+}
+
+unsigned int StudioModelRenderer::LoadPBRTexture(const QString& fileName)
+{
+	if (fileName.isEmpty())
+		return 0;
+
+	const auto cached = _pbrTextures.constFind(fileName);
+	if (cached != _pbrTextures.cend())
+		return cached.value();
+
+	QImage image{fileName};
+	if (image.isNull())
+	{
+		SPDLOG_LOGGER_CALL(_logger, spdlog::level::warn, "Could not load PBR texture: {}", fileName.toStdString());
+		_pbrTextures.insert(fileName, 0);
+		return 0;
+	}
+
+	image = image.convertToFormat(QImage::Format_RGBA8888).mirrored(false, true);
+	unsigned int texture = 0;
+	_openglFunctions->glGenTextures(1, &texture);
+	_openglFunctions->glBindTexture(GL_TEXTURE_2D, texture);
+	_openglFunctions->glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	_openglFunctions->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width(), image.height(), 0,
+		GL_RGBA, GL_UNSIGNED_BYTE, image.constBits());
+	_openglFunctions->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	_openglFunctions->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	_openglFunctions->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+	_openglFunctions->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+	_pbrTextures.insert(fileName, texture);
+	return texture;
+}
+
 unsigned int StudioModelRenderer::DrawModel(
 	studiomdl::ModelRenderInfo& renderInfo, float floorHeight, const renderer::DrawFlags flags)
 {
@@ -57,6 +105,14 @@ unsigned int StudioModelRenderer::DrawModel(
 	}
 
 	++_modelsDrawnCount; // render data cache cookie
+
+	_usePBRShader = _renderInfo->PBRPreview && InitializePBRShader();
+	const bool restoreCullFace = _renderInfo->PBRPreview && _renderInfo->PBRDoubleSided
+		&& _openglFunctions->glIsEnabled(GL_CULL_FACE);
+	if (_renderInfo->PBRPreview && _renderInfo->PBRDoubleSided)
+	{
+		_openglFunctions->glDisable(GL_CULL_FACE);
+	}
 
 	_openglFunctions->glPushMatrix();
 
@@ -149,6 +205,11 @@ unsigned int StudioModelRenderer::DrawModel(
 	}
 
 	_openglFunctions->glPopMatrix();
+
+	if (restoreCullFace)
+	{
+		_openglFunctions->glEnable(GL_CULL_FACE);
+	}
 
 	_drawnPolygonsCount += uiDrawnPolys;
 
@@ -314,6 +375,143 @@ void StudioModelRenderer::DrawSingleHitbox(ModelRenderInfo& renderInfo, const in
 
 	_studioModel = nullptr;
 	_renderInfo = nullptr;
+}
+
+
+bool StudioModelRenderer::InitializePBRShader()
+{
+	if (_pbrShader)
+	{
+		return true;
+	}
+
+	if (_pbrShaderAttempted)
+	{
+		return false;
+	}
+
+	_pbrShaderAttempted = true;
+	auto shader = std::make_unique<QOpenGLShaderProgram>();
+
+	const char* vertexShader = R"GLSL(
+#version 120
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+varying vec2 vTexCoord;
+varying vec4 vColor;
+void main()
+{
+	gl_Position = ftransform();
+	vec4 viewPosition = gl_ModelViewMatrix * gl_Vertex;
+	vViewPosition = viewPosition.xyz;
+	vNormal = normalize(gl_NormalMatrix * gl_Normal);
+	vTexCoord = gl_MultiTexCoord0.st;
+	vColor = gl_Color;
+}
+)GLSL";
+
+	const char* fragmentShader = R"GLSL(
+#version 120
+uniform sampler2D uAlbedoMap;
+uniform sampler2D uPBRAlbedoMap;
+uniform sampler2D uRoughnessMap;
+uniform sampler2D uMetallicMap;
+uniform sampler2D uAOMap;
+uniform sampler2D uEmissionMap;
+uniform float uRoughness;
+uniform float uMetallic;
+uniform int uAlphaTest;
+uniform int uUseAlbedoMap;
+uniform int uUseRoughnessMap;
+uniform int uUseMetallicMap;
+uniform int uUseAOMap;
+uniform int uUseEmissionMap;
+uniform vec3 uLightDirection;
+uniform vec3 uLightColor;
+varying vec3 vNormal;
+varying vec3 vViewPosition;
+varying vec2 vTexCoord;
+varying vec4 vColor;
+const float PI = 3.14159265359;
+
+float DistributionGGX(vec3 N, vec3 H, float roughness)
+{
+	float a = roughness * roughness;
+	float a2 = a * a;
+	float NdotH = max(dot(N, H), 0.0);
+	float NdotH2 = NdotH * NdotH;
+	float denominator = NdotH2 * (a2 - 1.0) + 1.0;
+	return a2 / max(PI * denominator * denominator, 0.0001);
+}
+
+float GeometrySchlickGGX(float NdotV, float roughness)
+{
+	float r = roughness + 1.0;
+	float k = (r * r) / 8.0;
+	return NdotV / max(NdotV * (1.0 - k) + k, 0.0001);
+}
+
+float GeometrySmith(vec3 N, vec3 V, vec3 L, float roughness)
+{
+	return GeometrySchlickGGX(max(dot(N, V), 0.0), roughness)
+		* GeometrySchlickGGX(max(dot(N, L), 0.0), roughness);
+}
+
+vec3 FresnelSchlick(float cosTheta, vec3 F0)
+{
+	return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
+}
+
+void main()
+{
+	vec4 albedoSample = texture2D(uAlbedoMap, vTexCoord);
+	if (uUseAlbedoMap != 0)
+		albedoSample = texture2D(uPBRAlbedoMap, vTexCoord);
+	albedoSample *= vColor;
+	if (uAlphaTest != 0 && albedoSample.a < 0.5) discard;
+	vec3 albedo = pow(max(albedoSample.rgb, vec3(0.0)), vec3(2.2));
+	vec3 N = normalize(vNormal);
+	vec3 V = normalize(-vViewPosition);
+	vec3 L = normalize(-uLightDirection);
+	vec3 H = normalize(V + L);
+	float roughness = uRoughness;
+	if (uUseRoughnessMap != 0)
+		roughness *= texture2D(uRoughnessMap, vTexCoord).r;
+	roughness = clamp(roughness, 0.04, 1.0);
+	float metallic = uMetallic;
+	if (uUseMetallicMap != 0)
+		metallic *= texture2D(uMetallicMap, vTexCoord).r;
+	metallic = clamp(metallic, 0.0, 1.0);
+	float NdotL = max(dot(N, L), 0.0);
+	float NdotV = max(dot(N, V), 0.0);
+	vec3 F0 = mix(vec3(0.04), albedo, metallic);
+	vec3 F = FresnelSchlick(max(dot(H, V), 0.0), F0);
+	float D = DistributionGGX(N, H, roughness);
+	float G = GeometrySmith(N, V, L, roughness);
+	vec3 specular = (D * G * F) / max(4.0 * NdotV * NdotL, 0.001);
+	vec3 kS = F;
+	vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
+	vec3 diffuse = kD * albedo / PI;
+	float ambientOcclusion = uUseAOMap != 0 ? texture2D(uAOMap, vTexCoord).r : 1.0;
+	vec3 emission = uUseEmissionMap != 0 ? pow(max(texture2D(uEmissionMap, vTexCoord).rgb, vec3(0.0)), vec3(2.2)) : vec3(0.0);
+	vec3 ambient = 0.12 * albedo * (1.0 - metallic) * ambientOcclusion;
+	vec3 color = ambient + (diffuse + specular) * uLightColor * NdotL + emission;
+	color = color / (color + vec3(1.0));
+	color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
+	gl_FragColor = vec4(color, albedoSample.a);
+}
+)GLSL";
+
+	if (!shader->addShaderFromSourceCode(QOpenGLShader::Vertex, vertexShader)
+		|| !shader->addShaderFromSourceCode(QOpenGLShader::Fragment, fragmentShader)
+		|| !shader->link())
+	{
+		SPDLOG_LOGGER_CALL(_logger, spdlog::level::err, "PBR preview shader initialization failed: {}", shader->log().toStdString());
+		return false;
+	}
+
+	_pbrShader = std::move(shader);
+	return true;
 }
 
 void StudioModelRenderer::UpdateColors()
@@ -566,6 +764,16 @@ unsigned int StudioModelRenderer::DrawPoints(const bool bWireframe)
 		_xformverts[i] = _bonetransform[_model->Vertices[i].Bone->ArrayIndex] * glm::vec4{_model->Vertices[i].Vertex, 1};
 	}
 
+	if (_usePBRShader)
+	{
+		for (int i = 0; i < _model->Normals.size(); ++i)
+		{
+			auto matrix = _bonetransform[_model->Normals[i].Bone->ArrayIndex];
+			matrix[3] = glm::vec4{0, 0, 0, 1};
+			_xformnorms[i] = glm::normalize(glm::vec3(matrix * glm::vec4{_model->Normals[i].Vertex, 0}));
+		}
+	}
+
 	SortedMesh meshes[MAXSTUDIOMESHES]{};
 
 	//
@@ -615,6 +823,42 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 	if (bWireframe)
 	{
 		_openglFunctions->glColor4fv(glm::value_ptr(glm::vec4{_wireframeColor, _renderInfo->Transparency}));
+	}
+
+	if (_usePBRShader && !bWireframe)
+	{
+		_pbrShader->bind();
+		_pbrShader->setUniformValue("uAlbedoMap", 0);
+		_pbrShader->setUniformValue("uPBRAlbedoMap", 1);
+		_pbrShader->setUniformValue("uRoughnessMap", 2);
+		_pbrShader->setUniformValue("uMetallicMap", 3);
+		_pbrShader->setUniformValue("uAOMap", 4);
+		_pbrShader->setUniformValue("uEmissionMap", 5);
+		_pbrShader->setUniformValue("uUseAlbedoMap", _renderInfo->PBRUseAlbedoMap ? 1 : 0);
+		_pbrShader->setUniformValue("uUseRoughnessMap", _renderInfo->PBRUseRoughnessMap ? 1 : 0);
+		_pbrShader->setUniformValue("uUseMetallicMap", _renderInfo->PBRUseMetallicMap ? 1 : 0);
+		_pbrShader->setUniformValue("uUseAOMap", _renderInfo->PBRUseAmbientOcclusion ? 1 : 0);
+		_pbrShader->setUniformValue("uUseEmissionMap", _renderInfo->PBRUseEmission ? 1 : 0);
+		_pbrShader->setUniformValue("uRoughness", _renderInfo->PBRRoughness);
+		_pbrShader->setUniformValue("uMetallic", _renderInfo->PBRMetallic);
+		_pbrShader->setUniformValue("uAlphaTest", _renderInfo->PBRAlphaTest ? 1 : 0);
+		_pbrShader->setUniformValue("uLightDirection", QVector3D(-0.35f, -0.65f, -0.68f));
+		_pbrShader->setUniformValue("uLightColor", QVector3D(3.0f, 2.9f, 2.7f));
+
+		auto gl = QOpenGLContext::currentContext()->functions();
+		const unsigned int mapTextures[] = {
+			LoadPBRTexture(_renderInfo->PBRAlbedoMap),
+			LoadPBRTexture(_renderInfo->PBRRoughnessMap),
+			LoadPBRTexture(_renderInfo->PBRMetallicMap),
+			LoadPBRTexture(_renderInfo->PBRAmbientOcclusionMap),
+			LoadPBRTexture(_renderInfo->PBREmissionMap)
+		};
+		for (unsigned int i = 0; i < 5; ++i)
+		{
+			gl->glActiveTexture(GL_TEXTURE1 + i);
+			_openglFunctions->glBindTexture(GL_TEXTURE_2D, mapTextures[i]);
+		}
+		gl->glActiveTexture(GL_TEXTURE0);
 	}
 
 	unsigned int uiDrawnPolys = 0;
@@ -696,7 +940,11 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 						_openglFunctions->glTexCoord2f(ptricmds[2] * s, ptricmds[3] * t);
 					}
 
-					if (texture.Flags & STUDIO_NF_ADDITIVE)
+					if (_usePBRShader)
+					{
+						_openglFunctions->glColor4f(1.0f, 1.0f, 1.0f, _renderInfo->Transparency);
+					}
+					else if (texture.Flags & STUDIO_NF_ADDITIVE)
 					{
 						_openglFunctions->glColor4f(1.0f, 1.0f, 1.0f, _renderInfo->Transparency);
 					}
@@ -705,6 +953,11 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 						const glm::vec3& lightVec = _lightvalues[ptricmds[1]];
 						_openglFunctions->glColor4f(lightVec[0], lightVec[1], lightVec[2], _renderInfo->Transparency);
 					}
+				}
+
+				if (_usePBRShader && !bWireframe)
+				{
+					_openglFunctions->glNormal3fv(glm::value_ptr(_xformnorms[ptricmds[1]]));
 				}
 
 				_openglFunctions->glVertex3fv(glm::value_ptr(_xformverts[ptricmds[0]]));
@@ -724,6 +977,18 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 				_openglFunctions->glDisable(GL_ALPHA_TEST);
 			}
 		}
+	}
+
+	if (_usePBRShader && !bWireframe)
+	{
+		_pbrShader->release();
+		auto gl = QOpenGLContext::currentContext()->functions();
+		for (unsigned int i = 1; i < 6; ++i)
+		{
+			gl->glActiveTexture(GL_TEXTURE0 + i);
+			_openglFunctions->glBindTexture(GL_TEXTURE_2D, 0);
+		}
+		gl->glActiveTexture(GL_TEXTURE0);
 	}
 
 	return uiDrawnPolys;

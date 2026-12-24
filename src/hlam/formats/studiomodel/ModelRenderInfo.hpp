@@ -3,6 +3,8 @@
 #include <array>
 #include <cstdint>
 
+#include <QString>
+
 #include <glm/vec3.hpp>
 
 #include "formats/studiomodel/StudioModelFileFormat.hpp"
@@ -28,6 +30,22 @@ struct ModelRenderInfo
 	glm::vec3 Scale;
 
 	EditableStudioModel* Model;
+
+	bool PBRPreview = false;
+	float PBRRoughness = 0.55f;
+	float PBRMetallic = 0.0f;
+	bool PBRDoubleSided = false;
+	bool PBRAlphaTest = false;
+	bool PBRUseAlbedoMap = false;
+	bool PBRUseRoughnessMap = false;
+	bool PBRUseMetallicMap = false;
+	bool PBRUseAmbientOcclusion = false;
+	bool PBRUseEmission = false;
+	QString PBRAlbedoMap;
+	QString PBRRoughnessMap;
+	QString PBRMetallicMap;
+	QString PBRAmbientOcclusionMap;
+	QString PBREmissionMap;
 
 	float Transparency;
 

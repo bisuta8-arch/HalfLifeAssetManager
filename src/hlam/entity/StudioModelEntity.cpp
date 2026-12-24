@@ -1,6 +1,11 @@
 #include <algorithm>
 
 #include <QOpenGLFunctions_1_1>
+#include <QFile>
+#include <QFileInfo>
+#include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #include <glm/geometric.hpp>
 
@@ -177,6 +182,44 @@ studiomdl::ModelRenderInfo StudioModelEntity::GetRenderInfo() const
 	renderInfo.Scale = GetScale();
 
 	renderInfo.Model = GetEditableModel();
+	renderInfo.PBRPreview = GetContext()->Asset->CurrentRenderMode == RenderMode::PBR_PREVIEW;
+
+	if (renderInfo.PBRPreview)
+	{
+		QFile materialFile{GetContext()->Asset->GetFileName() + QStringLiteral(".pbr.json")};
+		if (materialFile.open(QIODevice::ReadOnly))
+		{
+			QJsonParseError error{};
+			const auto document = QJsonDocument::fromJson(materialFile.readAll(), &error);
+			if (error.error == QJsonParseError::NoError && document.isObject())
+			{
+				const auto material = document.object();
+				const auto resolveMap = [&materialFile, &material](const QString& key)
+				{
+					const auto value = material.value(key).toString();
+					if (value.isEmpty())
+						return QString{};
+					const QFileInfo mapInfo{value};
+					return mapInfo.isAbsolute() ? mapInfo.absoluteFilePath()
+						: QFileInfo{materialFile.fileName()}.dir().absoluteFilePath(value);
+				};
+				renderInfo.PBRAlbedoMap = resolveMap(QStringLiteral("albedo"));
+				renderInfo.PBRRoughnessMap = resolveMap(QStringLiteral("roughnessMap"));
+				renderInfo.PBRMetallicMap = resolveMap(QStringLiteral("metallicMap"));
+				renderInfo.PBRAmbientOcclusionMap = resolveMap(QStringLiteral("ambientOcclusion"));
+				renderInfo.PBREmissionMap = resolveMap(QStringLiteral("emission"));
+				renderInfo.PBRUseAlbedoMap = !renderInfo.PBRAlbedoMap.isEmpty() && material.value(QStringLiteral("useAlbedoMap")).toBool(true);
+				renderInfo.PBRUseRoughnessMap = !renderInfo.PBRRoughnessMap.isEmpty() && material.value(QStringLiteral("useRoughnessMap")).toBool(true);
+				renderInfo.PBRUseMetallicMap = !renderInfo.PBRMetallicMap.isEmpty() && material.value(QStringLiteral("useMetallicMap")).toBool(true);
+				renderInfo.PBRUseAmbientOcclusion = !renderInfo.PBRAmbientOcclusionMap.isEmpty() && material.value(QStringLiteral("useAmbientOcclusion")).toBool(true);
+				renderInfo.PBRUseEmission = !renderInfo.PBREmissionMap.isEmpty() && material.value(QStringLiteral("useEmission")).toBool(true);
+				renderInfo.PBRRoughness = static_cast<float>(material.value(QStringLiteral("roughness")).toDouble(0.55));
+				renderInfo.PBRMetallic = static_cast<float>(material.value(QStringLiteral("metallic")).toDouble(0.0));
+				renderInfo.PBRDoubleSided = material.value(QStringLiteral("doubleSided")).toBool(false);
+				renderInfo.PBRAlphaTest = material.value(QStringLiteral("alphaTest")).toBool(false);
+			}
+		}
+	}
 
 	renderInfo.Transparency = GetTransparency();
 	renderInfo.Sequence = GetSequence();

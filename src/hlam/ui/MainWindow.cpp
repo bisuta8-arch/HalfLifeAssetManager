@@ -65,6 +65,58 @@ MainWindow::MainWindow(AssetManager* application)
 {
 	_ui.setupUi(this);
 
+	// Start the 4.0 interface refresh with a consistent dark workspace theme.
+	setStyleSheet(R"HLAM(
+		QMainWindow, QDialog, QWidget {
+			background-color: #20242b;
+			color: #e5e9f0;
+			selection-background-color: #477db5;
+			selection-color: #ffffff;
+		}
+		QMenuBar, QMenu, QToolBar {
+			background-color: #292f38;
+			color: #e5e9f0;
+			border: 0;
+		}
+		QMenuBar::item, QMenu::item { padding: 6px 10px; }
+		QMenuBar::item:selected, QMenu::item:selected { background-color: #3b4654; }
+		QTabBar::tab {
+			background-color: #292f38;
+			color: #aeb8c6;
+			padding: 8px 14px;
+			border: 1px solid #343c47;
+			border-bottom: 0;
+		}
+		QTabBar::tab:selected { background-color: #35404d; color: #ffffff; }
+		QDockWidget { titlebar-close-icon: none; titlebar-normal-icon: none; }
+		QDockWidget::title {
+			background-color: #2b333e;
+			color: #e5e9f0;
+			padding: 7px;
+			border-bottom: 1px solid #3b4654;
+		}
+		QLineEdit, QTextEdit, QPlainTextEdit, QTreeView, QListView, QTableView,
+		QComboBox, QSpinBox, QDoubleSpinBox {
+			background-color: #171b21;
+			color: #e5e9f0;
+			border: 1px solid #3b4654;
+			border-radius: 4px;
+			padding: 5px;
+		}
+		QPushButton, QToolButton {
+			background-color: #35404d;
+			color: #edf2f7;
+			border: 1px solid #465363;
+			border-radius: 4px;
+			padding: 6px 10px;
+		}
+		QPushButton:hover, QToolButton:hover { background-color: #435366; }
+		QPushButton:pressed, QToolButton:pressed { background-color: #477db5; }
+		QScrollBar:vertical, QScrollBar:horizontal { background: #20242b; }
+		QStatusBar { background-color: #292f38; color: #aeb8c6; }
+	)HLAM");
+
+
 	this->setAttribute(Qt::WidgetAttribute::WA_DeleteOnClose);
 
 	//This has to be a native window for there to be a window handle

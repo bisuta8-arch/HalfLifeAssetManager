@@ -28,6 +28,7 @@
 #include "plugins/halflife/studiomodel/ui/dockpanels/LightingPanel.hpp"
 #include "plugins/halflife/studiomodel/ui/dockpanels/ModelDataPanel.hpp"
 #include "plugins/halflife/studiomodel/ui/dockpanels/ModelDisplayPanel.hpp"
+#include "plugins/halflife/studiomodel/ui/dockpanels/PBRMaterialPanel.hpp"
 #include "plugins/halflife/studiomodel/ui/dockpanels/ScenePanel.hpp"
 #include "plugins/halflife/studiomodel/ui/dockpanels/SequencesPanel.hpp"
 #include "plugins/halflife/studiomodel/ui/dockpanels/TexturesPanel.hpp"
@@ -88,6 +89,7 @@ StudioModelEditWidget::StudioModelEditWidget(AssetManager* application, StudioMo
 	addDockPanel(_camerasPanel, "Cameras");
 	addDockPanel(new ScenePanel(_provider), "Scene");
 	auto modelDisplayDock = addDockPanel(new ModelDisplayPanel(_provider), "Model Display");
+	addDockPanel(new PBRMaterialPanel(_provider), "PBR Materials");
 	addDockPanel(new LightingPanel(_provider), "Lighting");
 	addDockPanel(new SequencesPanel(_provider), "Sequences");
 	addDockPanel(new BodyPartsPanel(_provider), "Body Parts");

@@ -1,6 +1,9 @@
 #pragma once
 
 #include <memory>
+
+#include <QHash>
+#include <QString>
 #include <vector>
 
 #include <spdlog/logger.h>
@@ -20,6 +23,7 @@
 #include "graphics/Light.hpp"
 
 class QOpenGLFunctions_1_1;
+class QOpenGLShaderProgram;
 
 class ColorSettings;
 
@@ -44,6 +48,9 @@ public:
 	StudioModelRenderer& operator=(const StudioModelRenderer&) = delete;
 
 	void RunFrame();
+
+	// Must be called while the renderer's OpenGL context is current.
+	void DestroyPBRTextures();
 
 	/**
 	*	@return The number of polygons drawn since the last call to Initialize.
@@ -113,6 +120,9 @@ public:
 private:
 	void UpdateColors();
 
+	bool InitializePBRShader();
+	unsigned int LoadPBRTexture(const QString& fileName);
+
 	void SetupPosition(const glm::vec3& origin, const glm::vec3& angles);
 
 	void DrawBones();
@@ -153,6 +163,11 @@ private:
 	static constexpr int MaxVertices = 0xFFFF;
 
 	std::shared_ptr<spdlog::logger> _logger;
+
+	std::unique_ptr<QOpenGLShaderProgram> _pbrShader;
+	bool _pbrShaderAttempted = false;
+	bool _usePBRShader = false;
+	QHash<QString, unsigned int> _pbrTextures;
 
 	QOpenGLFunctions_1_1* const _openglFunctions;
 
