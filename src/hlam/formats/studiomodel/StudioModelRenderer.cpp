@@ -1,6 +1,10 @@
 #include <algorithm>
 
 #include <QOpenGLFunctions_1_1>
+#include <QImage>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <QFileInfo>
 #include <QOpenGLShaderProgram>
 #include <QVector3D>
 
@@ -41,6 +45,48 @@ void StudioModelRenderer::RunFrame()
 {
 	// Cache colors once per frame.
 	UpdateColors();
+}
+
+void StudioModelRenderer::DestroyPBRTextures()
+{
+	for (auto texture : _pbrTextures)
+	{
+		if (texture != 0)
+			_openglFunctions->glDeleteTextures(1, &texture);
+	}
+	_pbrTextures.clear();
+}
+
+unsigned int StudioModelRenderer::LoadPBRTexture(const QString& fileName)
+{
+	if (fileName.isEmpty())
+		return 0;
+
+	const auto cached = _pbrTextures.constFind(fileName);
+	if (cached != _pbrTextures.cend())
+		return cached.value();
+
+	QImage image{fileName};
+	if (image.isNull())
+	{
+		SPDLOG_LOGGER_CALL(_logger, spdlog::level::warn, "Could not load PBR texture: {}", fileName.toStdString());
+		_pbrTextures.insert(fileName, 0);
+		return 0;
+	}
+
+	image = image.convertToFormat(QImage::Format_RGBA8888).mirrored(false, true);
+	unsigned int texture = 0;
+	_openglFunctions->glGenTextures(1, &texture);
+	_openglFunctions->glBindTexture(GL_TEXTURE_2D, texture);
+	_openglFunctions->glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	_openglFunctions->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width(), image.height(), 0,
+		GL_RGBA, GL_UNSIGNED_BYTE, image.constBits());
+	_openglFunctions->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	_openglFunctions->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	_openglFunctions->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+	_openglFunctions->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+	_pbrTextures.insert(fileName, texture);
+	return texture;
 }
 
 unsigned int StudioModelRenderer::DrawModel(
@@ -367,9 +413,19 @@ void main()
 	const char* fragmentShader = R"GLSL(
 #version 120
 uniform sampler2D uAlbedoMap;
+uniform sampler2D uPBRAlbedoMap;
+uniform sampler2D uRoughnessMap;
+uniform sampler2D uMetallicMap;
+uniform sampler2D uAOMap;
+uniform sampler2D uEmissionMap;
 uniform float uRoughness;
 uniform float uMetallic;
 uniform int uAlphaTest;
+uniform int uUseAlbedoMap;
+uniform int uUseRoughnessMap;
+uniform int uUseMetallicMap;
+uniform int uUseAOMap;
+uniform int uUseEmissionMap;
 uniform vec3 uLightDirection;
 uniform vec3 uLightColor;
 varying vec3 vNormal;
@@ -408,15 +464,24 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0)
 
 void main()
 {
-	vec4 albedoSample = texture2D(uAlbedoMap, vTexCoord) * vColor;
+	vec4 albedoSample = texture2D(uAlbedoMap, vTexCoord);
+	if (uUseAlbedoMap != 0)
+		albedoSample *= texture2D(uPBRAlbedoMap, vTexCoord);
+	albedoSample *= vColor;
 	if (uAlphaTest != 0 && albedoSample.a < 0.5) discard;
 	vec3 albedo = pow(max(albedoSample.rgb, vec3(0.0)), vec3(2.2));
 	vec3 N = normalize(vNormal);
 	vec3 V = normalize(-vViewPosition);
 	vec3 L = normalize(-uLightDirection);
 	vec3 H = normalize(V + L);
-	float roughness = clamp(uRoughness, 0.04, 1.0);
-	float metallic = clamp(uMetallic, 0.0, 1.0);
+	float roughness = uRoughness;
+	if (uUseRoughnessMap != 0)
+		roughness *= texture2D(uRoughnessMap, vTexCoord).r;
+	roughness = clamp(roughness, 0.04, 1.0);
+	float metallic = uMetallic;
+	if (uUseMetallicMap != 0)
+		metallic *= texture2D(uMetallicMap, vTexCoord).r;
+	metallic = clamp(metallic, 0.0, 1.0);
 	float NdotL = max(dot(N, L), 0.0);
 	float NdotV = max(dot(N, V), 0.0);
 	vec3 F0 = mix(vec3(0.04), albedo, metallic);
@@ -427,8 +492,10 @@ void main()
 	vec3 kS = F;
 	vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
 	vec3 diffuse = kD * albedo / PI;
-	vec3 ambient = 0.12 * albedo * (1.0 - metallic);
-	vec3 color = ambient + (diffuse + specular) * uLightColor * NdotL;
+	float ambientOcclusion = uUseAOMap != 0 ? texture2D(uAOMap, vTexCoord).r : 1.0;
+	vec3 emission = uUseEmissionMap != 0 ? pow(max(texture2D(uEmissionMap, vTexCoord).rgb, vec3(0.0)), vec3(2.2)) : vec3(0.0);
+	vec3 ambient = 0.12 * albedo * (1.0 - metallic) * ambientOcclusion;
+	vec3 color = ambient + (diffuse + specular) * uLightColor * NdotL + emission;
 	color = color / (color + vec3(1.0));
 	color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
 	gl_FragColor = vec4(color, albedoSample.a);
@@ -762,11 +829,36 @@ unsigned int StudioModelRenderer::DrawMeshes(const bool bWireframe, const Sorted
 	{
 		_pbrShader->bind();
 		_pbrShader->setUniformValue("uAlbedoMap", 0);
+		_pbrShader->setUniformValue("uPBRAlbedoMap", 1);
+		_pbrShader->setUniformValue("uRoughnessMap", 2);
+		_pbrShader->setUniformValue("uMetallicMap", 3);
+		_pbrShader->setUniformValue("uAOMap", 4);
+		_pbrShader->setUniformValue("uEmissionMap", 5);
+		_pbrShader->setUniformValue("uUseAlbedoMap", _renderInfo->PBRUseAlbedoMap ? 1 : 0);
+		_pbrShader->setUniformValue("uUseRoughnessMap", _renderInfo->PBRUseRoughnessMap ? 1 : 0);
+		_pbrShader->setUniformValue("uUseMetallicMap", _renderInfo->PBRUseMetallicMap ? 1 : 0);
+		_pbrShader->setUniformValue("uUseAOMap", _renderInfo->PBRUseAmbientOcclusion ? 1 : 0);
+		_pbrShader->setUniformValue("uUseEmissionMap", _renderInfo->PBRUseEmission ? 1 : 0);
 		_pbrShader->setUniformValue("uRoughness", _renderInfo->PBRRoughness);
 		_pbrShader->setUniformValue("uMetallic", _renderInfo->PBRMetallic);
 		_pbrShader->setUniformValue("uAlphaTest", _renderInfo->PBRAlphaTest ? 1 : 0);
 		_pbrShader->setUniformValue("uLightDirection", QVector3D(-0.35f, -0.65f, -0.68f));
 		_pbrShader->setUniformValue("uLightColor", QVector3D(3.0f, 2.9f, 2.7f));
+
+		auto gl = QOpenGLContext::currentContext()->functions();
+		const unsigned int mapTextures[] = {
+			LoadPBRTexture(_renderInfo->PBRAlbedoMap),
+			LoadPBRTexture(_renderInfo->PBRRoughnessMap),
+			LoadPBRTexture(_renderInfo->PBRMetallicMap),
+			LoadPBRTexture(_renderInfo->PBRAmbientOcclusionMap),
+			LoadPBRTexture(_renderInfo->PBREmissionMap)
+		};
+		for (unsigned int i = 0; i < 5; ++i)
+		{
+			gl->glActiveTexture(GL_TEXTURE1 + i);
+			_openglFunctions->glBindTexture(GL_TEXTURE_2D, mapTextures[i]);
+		}
+		gl->glActiveTexture(GL_TEXTURE0);
 	}
 
 	unsigned int uiDrawnPolys = 0;
