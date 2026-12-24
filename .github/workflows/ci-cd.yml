@@ -9,7 +9,7 @@ on:
 env:
   BUILD_TYPE: Release
   VCPKG_ROOT: ${{github.workspace}}/vcpkg
-  VCPKG_KEEP_ENV_VARS: PATH
+  VCPKG_KEEP_ENV_VARS: PATH;PKG_CONFIG
 
 jobs:
   windows:
@@ -41,7 +41,18 @@ jobs:
 
       - name: Add MSYS2 tools to PATH
         shell: pwsh
-        run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\\msys64\\mingw32\\bin'
+        run: |
+          $msysBin = 'C:\msys64\mingw32\bin'
+          $pkgconf = Join-Path $msysBin 'pkgconf.exe'
+          $pkgconfig = Join-Path $msysBin 'pkg-config.exe'
+          if ((Test-Path $pkgconf) -and -not (Test-Path $pkgconfig)) {
+            Copy-Item $pkgconf $pkgconfig
+          }
+          if (-not (Test-Path $pkgconfig)) {
+            throw 'MSYS2 pkg-config executable was not found.'
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $msysBin
+          Add-Content -Path $env:GITHUB_ENV -Value "PKG_CONFIG=$pkgconfig"
 
       - name: Bootstrap vcpkg
         shell: pwsh
